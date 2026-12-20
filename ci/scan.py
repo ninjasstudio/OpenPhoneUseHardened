@@ -102,7 +102,7 @@ for apk in sys.argv[1:]:
     # exception to classes from the digest-checked archive and R8 companions.
     app_code = []
     for section in re.split(r"(?m)^Class #", code):
-        match = re.search(r"Class descriptor\s+:\s+'L(org/webrtc/[^']+);'", section)
+        match = re.search(r"Class descriptor\s+:\s+'L(org/(?:webrtc|jni_zero)/[^']+);'", section)
         if match:
             name = re.sub(r"(\$\$ExternalSyntheticLambda\d+|-IA)$", "", match[1])
             require(name + ".class" in rtc_classes, "Unexpected WebRTC class")
@@ -111,7 +111,10 @@ for apk in sys.argv[1:]:
     inspect_android("\n".join(app_code), dex=True)
     subprocess.run([tools/"zipalign", "-c", "-P", "16", "4", apk], check=True)
     classes = re.findall(r"Class descriptor\s+:\s+'([^']+)'", code)
-    require(classes and all(re.fullmatch(r"L(?:com/phoneuse/hardened/(Core|CoreKt|LivePeer|LiveService|MainActivity|Native|PhoneUse|Screen|Provider|Routine|Vault)(\$[^/]*)?|kotlin/[\w/$]+|org/webrtc/[\w/$-]+);", c) for c in classes), "Unknown DEX classes")
+    require(classes and all(re.fullmatch(r"L(?:com/phoneuse/hardened/(Core|CoreKt|LivePeer|LiveService|MainActivity|Native|PhoneUse|Screen|Provider|Routine|Vault)(\$[^/]*)?|kotlin/[\w/$]+|org/(?:webrtc|jni_zero)/[\w/$-]+);", c) for c in classes), "Unknown DEX classes")
+    # Native entry points can be looked up by string during JNI_OnLoad.
+    missing = {name for name in rtc_classes if name.endswith(".class")} - {c[1:-1] + ".class" for c in classes}
+    require(not missing, f"Missing WebRTC JNI classes: {sorted(missing)}")
     permissions = dump("permissions", apk).splitlines()
     allowed = ["INTERNET", "ACCESS_NETWORK_STATE", "RECEIVE_BOOT_COMPLETED", "RECORD_AUDIO",
                "MODIFY_AUDIO_SETTINGS", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE",

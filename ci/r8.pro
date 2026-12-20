@@ -10,3 +10,7 @@
 # JNI callbacks are resolved by class and method name from the pinned native AAR.
 -keep class org.webrtc.** { *; }
 -dontwarn androidx.annotation.**
+# WebRTC's JNI_OnLoad resolves JniZero by name before a peer can be created.
+-keep class org.jni_zero.** { *; }
+# The Android SDK archive omits the optional custom class-loader bridge.
+-dontwarn org.jni_zero.JniZeroJni

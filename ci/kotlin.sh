@@ -8,6 +8,8 @@ for artifact in org/jetbrains/kotlin/kotlin-{compiler,stdlib,script-runtime}:2.2
     path=${artifact%:*}
     version=${artifact##*:}
     file=${path##*/}-$version.jar
-    curl -fsS --retry 3 "https://repo.maven.apache.org/maven2/$path/$version/$file" -o "$file"
+    if ! curl -fsS --retry 3 "https://repo.maven.apache.org/maven2/$path/$version/$file" -o "$file"; then
+        curl -fsS --retry 3 "https://maven-central.storage-download.googleapis.com/maven2/$path/$version/$file" -o "$file"
+    fi
 done
 sha256sum -c ../../ci/kotlin.sha256
