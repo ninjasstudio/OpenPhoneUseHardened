@@ -26,6 +26,10 @@ class Mock(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def send_error(self, *args, **kwargs):
+        Path("build/mock-failure").touch()
+        super().send_error(*args, **kwargs)
+
     def do_POST(self):
         try:
             goal, answer = steps.pop(0)

@@ -51,6 +51,9 @@ for apk in sys.argv[1:]:
     require(re.findall(r"E: (activity-alias|activity|service|receiver|provider) ", manifest) == ["activity", "service", "service"], "Unexpected component")
     require("android.permission.BIND_ACCESSIBILITY_SERVICE" in manifest and "android.permission.BIND_JOB_SERVICE" in manifest and "debuggable" not in manifest, "Component policy")
     service = dump("xmltree", apk, "res/xml/accessibility_config.xml")
+    require("android:accessibilityEventTypes" not in service, "Unexpected accessibility events")
+    require(re.search(r"android:accessibilityFlags.*=\(type 0x11\)0x100$", service, re.M),
+            "Only the accessibility shortcut flag permitted")
     network = dump("xmltree", apk, "res/xml/network_security_config.xml")
     for attribute in ("canPerformGestures", "canTakeScreenshot", "allowBackup", "usesCleartextTraffic", "cleartextTrafficPermitted"):
         require(re.search(attribute + r".*=\(type 0x12\)0x0$", manifest + service + network, re.M), attribute)

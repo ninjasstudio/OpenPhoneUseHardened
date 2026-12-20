@@ -93,6 +93,9 @@ public class Audit extends Instrumentation {
                         "Weak Android service permission");
             }
             if (afterBoot) {
+                long sent = android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid());
+                check(sent == 0, "Unexpected or unavailable post-boot UID traffic counter: " + sent);
+                mark("No app bytes sent since boot");
                 check("RESULT_78".equals(Routine.latest(getTargetContext(), route)), "Encrypted result lost");
                 runOnMainSync(() -> Routine.cancel(getTargetContext(), route));
                 check("Off".equals(Routine.status(getTargetContext(), route)), "Cancel failed");

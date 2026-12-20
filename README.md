@@ -31,18 +31,34 @@ No remote control, custom URLs, voice, external connectors, file access, self-up
 
 ## Build and check
 
-Use a clean checkout on Linux x86-64 with JDK 21, Python 3, curl, zip, unzip, sha256sum and ShellCheck. Android SDK archives are fetched directly from Google and checked before extraction.
+Use a clean checkout on Linux x86-64 with Temurin JDK 17, Python 3, curl, zip, unzip, sha256sum and ShellCheck. Android SDK archives are fetched directly from Google and checked before extraction.
 
 ```sh
-shellcheck ci/*.sh
+shellcheck ci/*.sh ci/device/*.sh
 python3 ci/scan.py
-python3 ci/dependencies.py
 bash ci/test.sh
 bash ci/sdk.sh
 bash ci/build.sh
+GITHUB_SHA=$(git rev-parse HEAD) python3 ci/inventory.py
+python3 ci/dependencies.py
 python3 ci/scan.py build/unsigned.apk build/test.apk
 ```
 
-The build produces an aligned unsigned APK and a short-lived test-signed APK. Never distribute the test key or use it for updates. Sign the unsigned APK separately with an offline key you control. No release key is used in Actions. The package is com.phoneuse.hardened, separate from the original.
+For the offline MobSF assessment, run `bash ci/mobsf.sh` with Docker access. The scanner image must be available locally or downloaded first. Use a fresh, disposable Linux host for the emulator workflow.
 
-The GitHub workflow runs on pushes, pull requests, manual dispatch and weekly. It includes CodeQL for Java and Actions, ShellCheck, OSV checks, gate tests, the Android build, DEX and compiled manifest inspection, and a headless Android 15 cold-start check. The Android job uploads the unsigned build and checksum after its checks succeed. Check both jobs before signing. No automatic publishing. Forks may require enabling Actions. Keep the protected default branch under review, especially changes to CI. See [the review](SECURITY.md) for test limits.
+## Choosing an APK
+
+On a successful main-branch push, download the **signed-android** artifact from that commit’s Actions run. Extract the ZIP and select OpenPhoneUseHardened.apk. Android 12 or later is required. The unsigned review build cannot be installed. The test APK and the instrumentation package are strictly for disposable emulators.
+
+The default CI preview certificate is unique per run. Android will reject in-place upgrades with a different certificate. Do not delete an existing installation without first considering data loss. A maintainer can configure a stable single-entry PKCS12 keystore as the base64 Actions secret ANDROID_SIGNING_P12 and its password as ANDROID_SIGNING_PASSWORD. Keep offline backups and restrict changes to the default branch and workflow before entrusting CI with a persistent key. Neither secret belongs in source control. The separate workspace preview key is never sent to GitHub.
+
+Verify an extracted **CI** artifact with GitHub CLI and Android Build Tools.
+
+```sh
+sha256sum -c SHA256SUMS
+apksigner verify --verbose --print-certs OpenPhoneUseHardened.apk
+gh attestation verify OpenPhoneUseHardened.apk --repo ninjasstudio/OpenPhoneUseHardened
+gh attestation verify OpenPhoneUseHardened.apk --repo ninjasstudio/OpenPhoneUseHardened --predicate-type https://cyclonedx.org/bom
+```
+
+A push to main must pass CodeQL, Android lifecycle and MobSF gates before the tag and signing jobs run. Pull requests, scheduled audits and manual runs cannot access signing steps. Check the exact commit in commit.txt against the audit tag and the provenance. No automatic release installation or distribution is included. [Security review and limitations](SECURITY.md).
