@@ -8,3 +8,4 @@ build/
 .env
 __pycache__/
 local.properties
+/target/

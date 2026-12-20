@@ -20,6 +20,7 @@ for tool in iptables ip6tables; do
 done
 adb shell am start -W -n "$pkg/.MainActivity"
 sleep 20
+python3 ci/check_history.py
 failed=0
 for tool in iptables ip6tables; do
     counts=$(adb shell "$tool -nvxL OPUCHECK")

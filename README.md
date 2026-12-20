@@ -1,6 +1,14 @@
 # OpenPhoneUse Hardened
 
-A reduced, experimental Android 12+ fork of [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse). It supports single requests, autonomous in-app navigation and recurring background model workflows. The Android platform-only implementation replaces the upstream agent, UI and build system. Git history retains the original implementation, and this edition keeps the MIT license and launcher artwork.
+A reduced, experimental Android 12+ fork of [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse). It supports single requests, autonomous in-app navigation and recurring background model workflows. Rust owns approvals, request construction, workflows, automation decisions and searchable history. Kotlin provides native Android views, services, Keystore and HTTPS. See [architecture and research](ARCHITECTURE.md). Git history retains the original implementation, and this edition keeps the MIT license and launcher artwork.
+
+## Browse live history
+
+Open **History** during a request to see the prompt and its status. Tap an entry for the complete prompt, response and, for a phone task, the tap outcome. Entries update on dispatch, completion, failure or cancellation. The search field filters as you type, including text beyond the preview. Press the keyboard Search key to remember a query. Tap a saved query to reuse it.
+
+The newest 50 calls (up to 2 MiB of prompt and response text) and 10 submitted searches stay in the app process by default. **Save history encrypted on this device** includes current and future entries. Turning it off deletes the saved copy and keeps the in-memory list. **Clear calls and searches** removes both copies. Clearing history leaves scheduled jobs and their independent latest results intact. Blocking or deleting a routine leaves existing history intact. Use **Tasks → Stop all runs, delete schedules and clear** to remove both.
+
+History may contain sensitive text, prior step outputs and approved app labels. Credentials from the key field, HTTP headers and raw error bodies are excluded. Secrets pasted into a prompt or returned in a response can still appear. History is local and is never automatically attached to new requests.
 
 ## Choose a mode
 
@@ -23,26 +31,32 @@ Suggest a five-minute vocabulary exercise.
 Turn the exercise into three quiz questions.
 ```
 
-Review the recurring cost and cadence before approving. One routine per provider can run, including while the screen is off, after the activity closes and after reboot once unlocked. Android can delay runs. A new routine replaces the old one for that provider. Background jobs have no phone controls or live screen input. They reuse the approved draft each run. Check Scheduled tasks for status and the latest result. Deleting a routine cancels it and removes its local data. A provider block also deletes its routine. Activity logs and provider locks are process-local. The log holds up to 20 decisions and outcomes. Cancellation cannot recall data already transmitted.
+Review the recurring cost and cadence before approving. One routine per provider can run, including while the screen is off, after the activity closes and after reboot once unlocked. Android can delay runs. A new routine replaces the old one for that provider. Background jobs have no phone controls or live screen input. They reuse the approved draft each run. Check Tasks for status and the latest result. Deleting a routine cancels it and removes its local data. A provider block also deletes its routine. Activity logs and provider locks are process-local. The log holds up to 20 decisions and outcomes. Cancellation cannot recall data already transmitted.
 
-For recurring jobs only, the API key, draft and latest result are encrypted with AES-GCM using an Android Keystore key. The schedule, provider and status are local metadata. Avoid granting any automation access to financial, password, security, purchase, permission or messaging screens. A label can be misleading, and other apps may generate their own network traffic in response to taps. The keyboard, OS, provider retention policies and target apps are outside this app’s network controls.
+For recurring jobs, the API key, draft and latest result are encrypted with AES-GCM using an Android Keystore key. The schedule, provider and status are local metadata. Avoid granting any automation access to financial, password, security, purchase, permission or messaging screens. A label can be misleading, and other apps may generate their own network traffic in response to taps. The keyboard, OS, provider retention policies and target apps are outside this app’s network controls.
 
-No remote control, custom URLs, voice, external connectors, file access, self-update or third-party runtime SDKs are included. Live provider access and billing depend on your account.
+No remote control, custom URLs, voice, external connectors, general file access, self-update or analytics SDKs are included. Live provider access and billing depend on your account.
 
 ## Build and check
 
-Use a clean checkout on Linux x86-64 with JDK 21, Python 3, curl, zip, unzip, sha256sum and ShellCheck. Android SDK archives are fetched directly from Google and checked before extraction.
+Use a clean Linux x86-64 checkout with rustup, a host C compiler, binutils, JDK 21, Python 3.11+, curl, zip, unzip, sha256sum and ShellCheck. The Rust release is pinned in rust-toolchain.toml. The build downloads checked Kotlin, Android SDK and NDK artifacts. The first Cargo build fetches the locked crates.
 
 ```sh
 shellcheck ci/*.sh
 python3 ci/scan.py
 python3 ci/dependencies.py
+bash ci/kotlin.sh
 bash ci/test.sh
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 bash ci/sdk.sh
+bash ci/ndk.sh
+export ANDROID_NDK_HOME="$PWD/build/android-ndk-r28c"
 bash ci/build.sh
 python3 ci/scan.py build/unsigned.apk build/test.apk
 ```
 
-The build produces an aligned unsigned APK and a short-lived test-signed APK. Never distribute the test key or use it for updates. Sign the unsigned APK separately with an offline key you control. No release key is used in Actions. The package is com.phoneuse.hardened, separate from the original.
+Run `cargo test --locked` for the Rust tests alone. The full host suite includes formatting, Clippy and a Kotlin/JNI request and response test. No provider credentials are needed.
 
-The GitHub workflow runs on pushes, pull requests, manual dispatch and weekly. It includes CodeQL for Java and Actions, ShellCheck, OSV checks, gate tests, the Android build, DEX and compiled manifest inspection, and a headless Android 15 cold-start check. The Android job uploads the unsigned build and checksum after its checks succeed. Check both jobs before signing. No automatic publishing. Forks may require enabling Actions. Keep the protected default branch under review, especially changes to CI. See [the review](SECURITY.md) for test limits.
+The build produces an aligned unsigned APK and a short-lived test-signed APK. Never distribute the test key or use it for updates. Sign the unsigned APK separately with an offline key you control. No release key is used in Actions. The package stays com.phoneuse.hardened. Existing v1 job IDs, preferences, encrypted routine format and Keystore alias are preserved.
+
+GitHub Actions runs on pushes, pull requests, manual dispatch and weekly. It runs CodeQL for Rust, Kotlin and Actions, checks dependencies, tests the core and bridge, verifies the four native libraries and DEX, compares unsigned builds, and checks navigation and outbound traffic on a headless Android 15 emulator. The Android job uploads the unsigned build and checksum after its checks succeed. Review every job before signing. See [security boundaries](SECURITY.md).

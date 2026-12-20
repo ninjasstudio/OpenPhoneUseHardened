@@ -1,0 +1,8 @@
+-dontobfuscate
+-dontoptimize
+-keep class com.phoneuse.hardened.MainActivity { *; }
+-keep class com.phoneuse.hardened.Screen { *; }
+-keep class com.phoneuse.hardened.Routine { *; }
+-keep class com.phoneuse.hardened.PhoneUse { *; }
+-keep class com.phoneuse.hardened.Native { *; }
+-dontwarn org.jetbrains.annotations.**
