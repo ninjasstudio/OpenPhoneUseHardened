@@ -1,4 +1,5 @@
 mod history;
+mod openai;
 mod plan;
 
 use history::{Call, History};
@@ -21,18 +22,30 @@ type Result<T> = std::result::Result<T, &'static str>;
 #[serde(rename_all = "UPPERCASE")]
 enum Route {
     Openai,
+    Astra,
+    Live,
     Gemini,
 }
 
 impl Route {
+    fn provider(self) -> Self {
+        match self {
+            Self::Live | Self::Astra => Self::Openai,
+            other => other,
+        }
+    }
     fn model(self) -> &'static str {
         match self {
+            Self::Astra => "gpt-6.3-astra",
+            Self::Live => "gpt-live-1.2",
             Self::Openai => "gpt-4.1-mini",
             Self::Gemini => "gemini-2.5-flash",
         }
     }
     fn url(self) -> &'static str {
         match self {
+            Self::Astra => "https://api.openai.com/v1/responses",
+            Self::Live => "https://api.openai.com/v1/live/sessions",
             Self::Openai => "https://api.openai.com/v1/chat/completions",
             Self::Gemini => {
                 "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
@@ -62,6 +75,14 @@ enum Command {
         run: u64,
         now: u64,
         screen: Option<Screen>,
+    },
+    Offer {
+        run: u64,
+        sdp: String,
+    },
+    LiveEvent {
+        run: u64,
+        event: Value,
     },
     Begin {
         run: u64,
@@ -112,6 +133,8 @@ enum Phase {
     Ready,
     Prepared(String),
     Sending(u64),
+    Connecting(u64),
+    Streaming(u64),
     Checking(u64),
     Tapping(u64, String),
     Done,
@@ -156,7 +179,10 @@ impl Core {
     fn cancel(&mut self, id: u64) {
         if let Some(run) = self.runs.remove(&id) {
             match run.phase {
-                Phase::Sending(id) => self.history.update(id, |c| c.status = "Cancelled".into()),
+                Phase::Streaming(id) => self.history.update(id, |c| c.status = "Ended".into()),
+                Phase::Connecting(id) | Phase::Sending(id) => {
+                    self.history.update(id, |c| c.status = "Cancelled".into())
+                }
                 Phase::Checking(id) | Phase::Tapping(id, _) => self
                     .history
                     .update(id, |c| c.action = "Tap cancelled".into()),
@@ -169,11 +195,13 @@ impl Core {
         use Command::*;
         match command {
             Info { route } => {
-                return Ok(json!({"blocked":self.blocked.contains(&route),"model":route.model()}));
+                return Ok(
+                    json!({"blocked":self.blocked.contains(&route.provider()),"model":route.model()}),
+                );
             }
             Review { plan } => {
                 let route = plan.route;
-                if self.blocked.contains(&route) {
+                if self.blocked.contains(&route.provider()) {
                     self.record(route, "blocked");
                     return Err("This provider is blocked.");
                 }
@@ -181,8 +209,11 @@ impl Core {
             }
             Start { plan, now } => {
                 let route = plan.route;
-                if self.blocked.contains(&route) {
+                if self.blocked.contains(&route.provider()) {
                     return Err("This provider is blocked.");
+                }
+                if route == Route::Live && self.runs.values().any(|r| r.route == Route::Live) {
+                    return Err("Already live");
                 }
                 let workflow = plan.validate(now)?;
                 self.serial += 1;
@@ -199,6 +230,7 @@ impl Core {
                 return Ok(json!({"run":self.serial}));
             }
             Block { route, value } => {
+                let route = route.provider();
                 if value {
                     self.blocked.insert(route);
                 } else {
@@ -207,7 +239,7 @@ impl Core {
                 let ids: Vec<_> = self
                     .runs
                     .iter()
-                    .filter(|(_, r)| r.route == route)
+                    .filter(|(_, r)| r.route.provider() == route)
                     .map(|(&id, _)| id)
                     .collect();
                 for id in ids {
@@ -217,7 +249,10 @@ impl Core {
             }
             Prepare { run, screen, now } => {
                 let r = self.runs.get_mut(&run).ok_or("Revoked")?;
-                if !matches!(r.phase, Phase::Ready) || r.count >= r.workflow.budget() {
+                if r.route == Route::Live
+                    || !matches!(r.phase, Phase::Ready)
+                    || r.count >= r.workflow.budget()
+                {
                     return Err("No remaining approval");
                 }
                 let prompt = if let Some(auto) = &mut r.workflow.auto {
@@ -230,10 +265,50 @@ impl Core {
                     }
                     part
                 };
-                let body =
-                    json!({"model":r.route.model(),"messages":[{"role":"user","content":prompt}]});
+                let body = if r.route == Route::Astra {
+                    json!({"model":r.route.model(),"input":prompt,"store":false,"max_output_tokens":4096,"reasoning":{"effort":"low"}})
+                } else {
+                    json!({"model":r.route.model(),"messages":[{"role":"user","content":prompt}]})
+                };
                 r.phase = Phase::Prepared(prompt);
                 return Ok(json!({"url":r.route.url(),"body":body.to_string()}));
+            }
+            Offer { run, sdp } => {
+                let r = self.runs.get_mut(&run).ok_or("Revoked")?;
+                if r.route != Route::Live || !matches!(r.phase, Phase::Ready) {
+                    return Err("No live approval");
+                }
+                let body = openai::offer(&sdp, r.workflow.mode == 5)?;
+                r.phase = Phase::Prepared(String::new());
+                return Ok(json!({"url":r.route.url(),"body":body.to_string()}));
+            }
+            LiveEvent { run, event } => {
+                let r = self.runs.get_mut(&run).ok_or("Revoked")?;
+                let kind = event["type"].as_str().ok_or("Invalid event")?;
+                if let Phase::Connecting(id) = r.phase
+                    && kind == "session.started"
+                {
+                    r.phase = Phase::Streaming(id);
+                    self.history.update(id, |c| c.status = "Live".into());
+                    return Ok(json!({"started":true}));
+                }
+                let Phase::Streaming(id) = r.phase else {
+                    return Err("Session not ready");
+                };
+                let input = kind == "session.input_transcript.delta";
+                if !input && kind != "session.output_transcript.delta" {
+                    return Err("Unexpected event");
+                }
+                let fragment = event["delta"].as_str().ok_or("Invalid transcript")?;
+                if fragment.len() > 16384 {
+                    return Err("Invalid transcript");
+                }
+                self.history.update(id, |c| {
+                    let text = if input { &mut c.prompt } else { &mut c.answer };
+                    if text.len() + fragment.len() <= 131072 {
+                        text.push_str(fragment);
+                    }
+                });
             }
             // Spend the permit and publish the exact prompt in one critical section.
             Begin { run, route, time } => {
@@ -271,7 +346,29 @@ impl Core {
                 };
                 let route = r.route;
                 r.phase = Phase::Done;
-                let answer = if code == 200 { content(&body) } else { None };
+                if route == Route::Live {
+                    if code == 201
+                        && let Some(sdp) = openai::answer(&body, r.workflow.mode == 5)
+                    {
+                        r.phase = Phase::Connecting(id);
+                        self.history.update(id, |c| c.status = "Connecting".into());
+                        self.record(route, "HTTP 201");
+                        return Ok(json!({"sdp":sdp}));
+                    }
+                    let status = match code {
+                        0 => "Failed".into(),
+                        201 => "Invalid media answer".into(),
+                        _ => format!("HTTP {code}"),
+                    };
+                    self.history.update(id, |c| c.status = status.clone());
+                    self.record(route, &status);
+                    return Err("Session rejected. Check History.");
+                }
+                let answer = match (route, code) {
+                    (Route::Astra, 200) => openai::response(&body),
+                    (_, 200) => content(&body),
+                    _ => None,
+                };
                 let status = match (code, &answer) {
                     (200, Some(_)) => "Received".into(),
                     (200, None) => "Invalid response".into(),

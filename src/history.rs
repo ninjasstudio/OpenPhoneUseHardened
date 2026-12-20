@@ -29,7 +29,7 @@ impl History {
     pub fn restore(data: &str) -> Option<Self> {
         let mut history: Self = serde_json::from_str(data).ok()?;
         for item in &mut history.calls {
-            if item.status == "Sending" {
+            if matches!(item.status.as_str(), "Sending" | "Connecting" | "Live") {
                 item.status = "Interrupted".into();
             }
             if item.action == "Checking screen" {

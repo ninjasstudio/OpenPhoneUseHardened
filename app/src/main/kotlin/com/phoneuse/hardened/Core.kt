@@ -70,9 +70,13 @@ internal object Core {
         }
     }
 
+    // Coalesce partial captions. Persist the final transcript on Cancel, never media or SDP.
+    private val captions = Runnable { listener?.invoke() }
+
     fun call(op: String, vararg fields: Pair<String, Any?>): JSONObject {
         val request = json(*fields).put("op", op).toString().toByteArray()
         val reply = JSONObject(String(Native.dispatch(request), Charsets.UTF_8))
+        if (op == "LiveEvent" && !main.hasCallbacks(captions)) main.postDelayed(captions, 250)
         if (op in changes) {
             synchronized(this) {
                 if (saving || op == "Clear") save(op == "Clear")

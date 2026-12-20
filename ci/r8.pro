@@ -6,3 +6,7 @@
 -keep class com.phoneuse.hardened.PhoneUse { *; }
 -keep class com.phoneuse.hardened.Native { *; }
 -dontwarn org.jetbrains.annotations.**
+-keep class com.phoneuse.hardened.LiveService { *; }
+# JNI callbacks are resolved by class and method name from the pinned native AAR.
+-keep class org.webrtc.** { *; }
+-dontwarn androidx.annotation.**

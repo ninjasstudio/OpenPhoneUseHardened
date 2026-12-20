@@ -359,3 +359,158 @@ fn bounded_history_and_recent_queries() {
     }
     assert_eq!(c.history.calls.len(), 8);
 }
+
+#[test]
+fn astra_uses_responses_and_only_completed_assistant_text() {
+    let mut c = Core::default();
+    let run = start(&mut c, plan(Astra, 0, "hi"));
+    let request = c.execute(prepare(run)).unwrap();
+    assert_eq!(request["url"], "https://api.openai.com/v1/responses");
+    let body: Value = serde_json::from_str(request["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["model"], "gpt-6.3-astra");
+    assert_eq!(body["store"], false);
+    assert_eq!(body["input"], "hi");
+    c.execute(begin(run, Astra)).unwrap();
+    let mut response = json!({"status":"completed","output":[
+        {"type":"reasoning","summary":"private"},
+        {"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello "},{"type":"output_text","text":"there"}]}
+    ]});
+    let result = c
+        .execute(Finish {
+            run,
+            code: 200,
+            body: response.to_string(),
+        })
+        .unwrap();
+    assert_eq!(result["answer"], "hello there");
+    assert_eq!(search(&c, "astra").len(), 1);
+    assert!(search(&c, "private").is_empty());
+    response["status"] = json!("incomplete");
+    assert!(openai::response(&response.to_string()).is_none());
+    response["status"] = json!("completed");
+    response["output"][1]["type"] = json!("function_call");
+    assert!(openai::response(&response.to_string()).is_none());
+}
+
+const AUDIO: &str = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+const VIDEO: &str = "m=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\na=sendonly\r\n";
+
+fn offer(run: u64, sdp: &str) -> Command {
+    Offer {
+        run,
+        sdp: sdp.into(),
+    }
+}
+fn answer(run: u64, sdp: &str) -> Command {
+    Finish {
+        run,
+        code: 201,
+        body: json!({"transport":{"type":"webrtc","sdp":sdp},"session":{"id":"sensitive"}})
+            .to_string(),
+    }
+}
+fn event(run: u64, kind: &str, delta: &str) -> Command {
+    LiveEvent {
+        run,
+        event: json!({"type":kind,"delta":delta}),
+    }
+}
+
+#[test]
+fn live_scope_matches_media_and_cannot_be_replayed() {
+    let mut c = Core::default();
+    assert!(plan(Live, 0, "hello").validate(0).is_err());
+    assert!(plan(Astra, 4, "hello").validate(0).is_err());
+    let run = start(&mut c, plan(Live, 4, ""));
+    assert!(
+        c.execute(Start {
+            plan: plan(Live, 4, ""),
+            now: 10
+        })
+        .is_err()
+    );
+    assert!(c.execute(prepare(run)).is_err());
+    let video = format!("{AUDIO}{VIDEO}");
+    assert!(c.execute(offer(run, &video)).is_err());
+    let req = c.execute(offer(run, AUDIO)).unwrap();
+    let body: Value = serde_json::from_str(req["body"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        body["session"]["delegation"]["responses"]["model"],
+        "gpt-6.3-astra"
+    );
+    assert_eq!(body["session"]["model"], "gpt-live-1.2");
+    assert_eq!(body["session"]["store"], false);
+    assert!(c.execute(offer(run, AUDIO)).is_err());
+    c.execute(begin(run, Live)).unwrap();
+    assert!(c.execute(answer(run, &video)).is_err());
+    assert!(c.execute(event(run, "session.started", "")).is_err());
+    c.execute(Cancel { run }).unwrap();
+    let screen = start(&mut c, plan(Live, 5, ""));
+    assert!(c.execute(offer(screen, AUDIO)).is_err());
+    assert!(
+        c.execute(offer(screen, &video.replace("H264", "VP8")))
+            .is_err()
+    );
+    c.execute(offer(screen, &video)).unwrap();
+    c.execute(begin(screen, Live)).unwrap();
+    c.execute(answer(screen, &video.replace("sendonly", "recvonly")))
+        .unwrap();
+    c.execute(event(screen, "session.started", "")).unwrap();
+    assert_eq!(search(&c, "Voice + screen")[0]["status"], "Live");
+}
+
+#[test]
+fn live_transcript_updates_and_no_transport_credentials_persist() {
+    let mut c = Core::default();
+    let run = start(&mut c, plan(Live, 4, ""));
+    c.execute(offer(run, AUDIO)).unwrap();
+    c.execute(begin(run, Live)).unwrap();
+    c.execute(answer(run, AUDIO)).unwrap();
+    let input = "session.input_transcript.delta";
+    assert!(c.execute(event(run, input, "early")).is_err());
+    c.execute(event(run, "session.started", "")).unwrap();
+    assert!(c.execute(event(run, "session.started", "")).is_err());
+    assert!(c.execute(event(run, "function_call", "tap")).is_err());
+    c.execute(event(run, input, "show ")).unwrap();
+    c.execute(event(run, input, "me")).unwrap();
+    c.execute(event(run, "session.output_transcript.delta", "okay"))
+        .unwrap();
+    assert_eq!(search(&c, "show me")[0]["answer"], "okay");
+    let data = c.execute(Export).unwrap().to_string();
+    assert!(!data.contains("sensitive") && !data.contains("UDP") && !data.contains("early"));
+    c.execute(Clear).unwrap();
+    c.execute(event(run, input, "late")).unwrap();
+    assert!(search(&c, "").is_empty());
+    c.execute(Cancel { run }).unwrap();
+    assert!(c.execute(event(run, input, "late")).is_err());
+}
+
+#[test]
+fn blocking_openai_revokes_voice_and_astra() {
+    let mut c = Core::default();
+    let live = start(&mut c, plan(Live, 4, ""));
+    let other = start(&mut c, plan(Astra, 1, "next"));
+    c.execute(offer(live, AUDIO)).unwrap();
+    c.execute(begin(live, Live)).unwrap();
+    c.execute(answer(live, AUDIO)).unwrap();
+    c.execute(event(live, "session.started", "")).unwrap();
+    c.execute(Block {
+        route: Openai,
+        value: true,
+    })
+    .unwrap();
+    assert_eq!(search(&c, "")[0]["status"], "Ended");
+    assert!(
+        c.execute(event(live, "session.input_transcript.delta", "too late"))
+            .is_err()
+    );
+    assert!(c.execute(step(other, &["Next"])).is_err());
+    for (route, mode, draft) in [(Astra, 0, "hi"), (Live, 4, ""), (Openai, 2, "task")] {
+        assert!(
+            c.execute(Review {
+                plan: plan(route, mode, draft)
+            })
+            .is_err()
+        );
+    }
+}

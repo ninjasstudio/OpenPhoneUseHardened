@@ -31,4 +31,7 @@ adb shell dmesg > build/kernel.txt
 sed -n 's/.*OPUCHECK.*DST=\([^ ]*\).*/\1/p' build/kernel.txt | sort | uniq -c | sort -rn | sed -n '1,10p' >> build/network.txt
 cat build/network.txt
 adb shell pidof "$pkg"
+adb install build/offline.apk
+adb shell am instrument -w com.phoneuse.offertest/com.phoneuse.hardened.OfferTest | tee build/offer.txt
+grep -F "offlineOffer=passed" build/offer.txt
 exit "$failed"

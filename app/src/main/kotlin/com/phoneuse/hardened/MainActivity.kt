@@ -1,5 +1,10 @@
 package com.phoneuse.hardened
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.SystemClock
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -33,7 +38,13 @@ class MainActivity : Activity() {
     private lateinit var recent: LinearLayout
     private lateinit var retention: TextView
     private lateinit var stop: Button
+    private lateinit var liveStatus: TextView
+    private lateinit var endLive: Button
     private var owner = ""
+    private class Consent(val key: String, val share: Boolean, val at: Long)
+    private var consent: Consent? = null
+    private var granted: Intent? = null
+    private var ready = false
     private var current: Provider? = null
     private var dialog: AlertDialog? = null
     private var detailId: Long? = null
@@ -90,6 +101,8 @@ class MainActivity : Activity() {
         listOf("Run", "History", "Tasks").forEachIndexed { index, name ->
             tabs.button(name) { showPage(index) }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
+        endLive = root.button("End live call") { LiveService.stop() }
+        endLive.visibility = View.GONE
         stop = root.button("Stop current request") { stopRequest() }
         stop.visibility = View.GONE
         pages = ViewFlipper(this)
@@ -114,7 +127,13 @@ class MainActivity : Activity() {
 
     private fun buildRun(body: LinearLayout) = with(body) {
         label("OpenPhoneUse", 26)
-        label("Review each task before giving a provider access.")
+        label("Live voice · GPT-Live + Astra", 18)
+        val liveButtons = LinearLayout(context)
+        liveButtons.button("Voice only") { reviewLive(false) }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        liveButtons.button("Voice + screen") { reviewLive(true) }.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        addView(liveButtons)
+        liveStatus = label("", 14)
+        label("Text tasks", 18)
         prompt = input("What would you like to do?", 8000).apply { minLines = 3 }
         addView(prompt)
         mode = Spinner(context).apply {
@@ -134,7 +153,7 @@ class MainActivity : Activity() {
             }
             override fun onNothingSelected(p: AdapterView<*>) {}
         }
-        for (route in routes) {
+        for (route in listOf("ASTRA") + routes) {
             val model = Core.call("Info", "route" to route).getString("model")
             button("Review · $model") { review(route) }
         }
@@ -159,6 +178,7 @@ class MainActivity : Activity() {
                 filterTouchesWhenObscured = true
                 setOnCheckedChangeListener { _, value ->
                     stopRequest()
+                    if (route == "OPENAI" && LiveService.running) LiveService.stop()
                     Core.call("Block", "route" to route, "value" to value)
                     if (value) { Screen.stop(); Routine.cancel(context, route) }
                     refresh()
@@ -167,6 +187,7 @@ class MainActivity : Activity() {
         }
         button("Stop all runs, delete schedules and clear") {
             stopRequest()
+            if (LiveService.running) LiveService.stop()
             Screen.stop()
             Screen.armed = null
             Screen.preview = null
@@ -285,7 +306,96 @@ class MainActivity : Activity() {
         d.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
     }
 
+    private fun reviewLive(share: Boolean) {
+        if (LiveService.running || current != null || consent != null) {
+            liveStatus.text = "End the current call first."
+            return
+        }
+        val review = try { Core.call("Review", "plan" to LiveService.plan(share)) }
+            catch (_: Exception) { liveStatus.text = "OpenAI is blocked under Tasks."; return }
+        val scope = if (share) "Microphone audio and Android’s selected screen or app go to OpenAI. Choose a single app when available. Hide notifications and private content."
+            else "Only microphone audio goes to OpenAI. Screen sharing is off."
+        val storage = if (Core.saving) "Transcripts are saved encrypted on this device." else "Transcripts stay in memory."
+        val key = input("Your OpenAI API key", 512, true)
+        show(AlertDialog.Builder(this).setTitle(if (share) "Share voice and screen?" else "Start a voice call?")
+            .setMessage(review.getString("url") + "\nGPT-Live 1.2 can delegate to GPT-6.3 Astra. AI-generated voice.\n\n" +
+                scope + " No automatic taps. $storage\n\nThe call can continue outside the app for up to 5 minutes. Usage charges apply. Stop from the notification or here.")
+            .setView(key).setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                val value = key.text.toString()
+                key.setText("")
+                if (!value.matches(Regex("[!-~]{1,512}"))) {
+                    liveStatus.text = "Enter a valid OpenAI API key."
+                    return@setPositiveButton
+                }
+                consent = Consent(value, share, SystemClock.elapsedRealtime())
+                val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= 33) needed.add(Manifest.permission.POST_NOTIFICATIONS)
+                val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isEmpty()) permissionGranted() else requestPermissions(missing.toTypedArray(), 70)
+            }) { key.setText("") }
+    }
+
+    private fun decline(reason: String) {
+        consent = null
+        granted = null
+        ready = false
+        liveStatus.text = reason
+    }
+
+    private fun permissionGranted() {
+        val approval = consent ?: return
+        if (!LiveService.notificationsEnabled(this)) {
+            decline("Enable notifications to keep the Stop control available.")
+            return
+        }
+        if (approval.share) {
+            try {
+                startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), 71)
+            } catch (_: Exception) { decline("Screen sharing unavailable.") }
+        } else {
+            ready = true
+            launchIfReady()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode != 70) return
+        if (results.isEmpty() || results.any { it != PackageManager.PERMISSION_GRANTED })
+            decline("Call cancelled. Microphone and notifications are required.")
+        else permissionGranted()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 71 || consent == null) return
+        if (resultCode != RESULT_OK || data == null) { decline("Screen sharing cancelled."); return }
+        granted = data
+        ready = true
+        launchIfReady()
+    }
+
+    // Android checks foreground microphone eligibility when the service starts.
+    private fun launchIfReady() {
+        val approval = consent ?: return
+        if (!ready || !resumed) return
+        val grant = granted
+        decline("")
+        if (SystemClock.elapsedRealtime() - approval.at > 120000 || approval.share != (grant != null)) {
+            liveStatus.text = "Approval expired. Start again."
+            return
+        }
+        try {
+            Screen.stop()
+            Screen.armed = null
+            LiveService.start(this, approval.key, grant)
+            refresh()
+        } catch (_: Exception) { liveStatus.text = "Could not start live session." }
+    }
+
     private fun review(route: String) {
+        if (LiveService.running || consent != null) { reply.text = "End the live call first."; return }
         if (current != null) { reply.text = "Wait for the active request or stop it."; return }
         val kind = mode.selectedItemPosition
         val draft = prompt.text.toString()
@@ -302,10 +412,11 @@ class MainActivity : Activity() {
             else -> review.getString("mode") + " until deleted. Replace this provider’s routine. " +
                 review.getInt("calls") + " calls per run including prior outputs. Charges may apply. Encrypted key, draft and latest result survive reboot."
         }
-        val key = input("API key for $route", 512, true)
+        val providerName = if (route == "ASTRA") "OPENAI" else route
+        val key = input("API key for $providerName", 512, true)
         val retention = if (Core.saving) "Call history saved encrypted on device." else "Call history kept in memory."
         show(AlertDialog.Builder(this).setTitle("$action?")
-            .setMessage(review.getString("url") + "\n" + review.getString("model") + "\n$scope\n$retention\n\n$draft")
+            .setMessage(review.getString("url") + "\n" + providerName + " · " + review.getString("model") + "\n$scope\n$retention\n\n$draft")
             .setView(key).setNegativeButton("Cancel", null)
             .setPositiveButton(action) { _, _ ->
                 val token = key.text.toString()
@@ -351,6 +462,9 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        endLive.visibility = if (LiveService.running) View.VISIBLE else View.GONE
+        if (LiveService.running) endLive.text = LiveService.status + " · Stop"
+        if (LiveService.status.isNotEmpty()) liveStatus.text = LiveService.status
         when (pages.displayedChild) {
             1 -> renderHistory()
             2 -> {
@@ -360,8 +474,12 @@ class MainActivity : Activity() {
         }
     }
 
+    private var resumed = false
+
     override fun onResume() {
         super.onResume()
+        resumed = true
+        launchIfReady()
         Core.listener = { refresh() }
         Screen.stop()
         Screen.armed = null
@@ -390,7 +508,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onPause() { Core.listener = null; super.onPause() }
+    override fun onPause() { resumed = false; Core.listener = null; super.onPause() }
     override fun onStop() {
         dialog?.dismiss()
         stopRequest()

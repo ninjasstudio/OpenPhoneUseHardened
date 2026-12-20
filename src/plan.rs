@@ -127,6 +127,16 @@ pub struct Workflow {
 
 impl Plan {
     pub fn validate(self, start: u64) -> Result<Workflow> {
+        if self.route == Route::Live {
+            if !matches!(self.mode, 4 | 5) || !self.draft.is_empty() {
+                return Err("Invalid live scope");
+            }
+            return Ok(Workflow {
+                mode: self.mode,
+                parts: vec![String::new()],
+                auto: None,
+            });
+        }
         if self.draft.trim().is_empty() || self.draft.encode_utf16().count() > 8000 {
             return Err("Enter a prompt of up to 8,000 characters.");
         }
@@ -190,6 +200,8 @@ impl Workflow {
             1 => "Phone task",
             2 => "Hourly",
             3 => "Daily",
+            4 => "Live voice",
+            5 => "Voice + screen",
             _ => unreachable!(),
         }
     }

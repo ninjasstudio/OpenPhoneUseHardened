@@ -23,16 +23,17 @@ internal class Provider(plan: JSONObject) {
         connection?.disconnect()
     }
 
-    fun send(key: String, screen: JSONObject? = null): JSONObject {
+    fun send(key: String, screen: JSONObject? = null, offer: String? = null): JSONObject {
         require(key.matches(Regex("[!-~]{1,512}")))
-        val request = Core.call("Prepare", "run" to run, "screen" to screen, "now" to SystemClock.elapsedRealtime())
+        val request = if (offer != null) Core.call("Offer", "run" to run, "sdp" to offer)
+            else Core.call("Prepare", "run" to run, "screen" to screen, "now" to SystemClock.elapsedRealtime())
         val body = request.getString("body").toByteArray()
         val http = URL(request.getString("url")).openConnection(Proxy.NO_PROXY) as HttpsURLConnection
         try {
             http.instanceFollowRedirects = false
             http.useCaches = false
             http.connectTimeout = 10000
-            http.readTimeout = 30000
+            http.readTimeout = if (route == "ASTRA") 90000 else 30000
             http.requestMethod = "POST"
             http.doOutput = true
             http.setRequestProperty("Content-Type", "application/json")
@@ -48,7 +49,7 @@ internal class Provider(plan: JSONObject) {
             try {
                 http.outputStream.use { it.write(body) }
                 status = http.responseCode
-                response = if (status == 200) http.inputStream.use { stream ->
+                response = if (status == 200 || status == 201) http.inputStream.use { stream ->
                     val bytes = ByteArrayOutputStream()
                     val buffer = ByteArray(4096)
                     while (true) {

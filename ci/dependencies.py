@@ -27,6 +27,7 @@ for line in Path("ci/kotlin.sha256").read_text().splitlines():
     name, version = line.split()[1].removesuffix(".jar").rsplit("-", 1)
     group = {"annotations": "org.jetbrains", "kotlinx-coroutines-core-jvm": "org.jetbrains.kotlinx"}.get(name, "org.jetbrains.kotlin")
     queries.append({"package": {"ecosystem": "Maven", "name": f"{group}:{name}"}, "version": version})
+queries.append({"package": {"ecosystem": "Maven", "name": "io.github.webrtc-sdk:android"}, "version": "150.7871.10"})
 req = urllib.request.Request("https://api.osv.dev/v1/querybatch",
         json.dumps({"queries": queries}).encode(), {"Content-Type": "application/json"})
 with urllib.request.urlopen(req, timeout=45) as response:

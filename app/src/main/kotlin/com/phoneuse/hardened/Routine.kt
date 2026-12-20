@@ -48,10 +48,11 @@ class Routine : JobService() {
 
         fun schedule(c: Context, plan: JSONObject, key: String) {
             Core.call("Review", "plan" to plan)
-            val route = plan.getString("route")
+            val modelRoute = plan.getString("route")
+            val route = if (modelRoute == "ASTRA") "OPENAI" else modelRoute
             val hours = when (plan.getInt("mode")) { 2 -> 1; 3 -> 24; else -> error("Invalid cadence") }
             val id = UUID.randomUUID().toString()
-            val task = json("key" to key, "draft" to plan.getString("draft"))
+            val task = json("key" to key, "astra" to (modelRoute == "ASTRA"), "draft" to plan.getString("draft"))
             val encrypted = Vault.seal("$route.$id", task.toString())
             val info = JobInfo.Builder(jobId(route), ComponentName(c, Routine::class.java))
                 .setExtras(PersistableBundle().apply { putString("id", id) })
@@ -81,7 +82,8 @@ class Routine : JobService() {
             val sealed = try {
                 val task = JSONObject(Vault.open("$route.$id", p.getString("$route.task", "") ?: ""))
                 val mode = if (cadence == "Every 1 h") 2 else 3
-                val provider = job.start(json("route" to route, "mode" to mode, "draft" to task.getString("draft")))
+                val modelRoute = if (route == "OPENAI" && task.optBoolean("astra")) "ASTRA" else route
+                val provider = job.start(json("route" to modelRoute, "mode" to mode, "draft" to task.getString("draft")))
                 var response: JSONObject
                 do {
                     response = provider.send(task.getString("key"))

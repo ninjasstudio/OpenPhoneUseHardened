@@ -35,6 +35,7 @@ jobs:
         run: |
           bash ci/sdk.sh
           bash ci/kotlin.sh
+          bash ci/webrtc.sh
           bash ci/compile.sh
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
@@ -72,6 +73,7 @@ jobs:
         run: |
           rustup component add rustfmt clippy
           bash ci/kotlin.sh
+          bash ci/webrtc.sh
           bash ci/test.sh
       - name: Verify SDK and NDK, build all four ABIs and inspect APKs
         run: |
@@ -86,6 +88,7 @@ jobs:
           bash ci/build.sh
           sha256sum --check build/SHA256SUMS
           python3 ci/scan.py build/test.apk
+          bash ci/offer.sh
       - name: Boot headless AOSP and audit app traffic
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
