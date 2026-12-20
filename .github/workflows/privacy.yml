@@ -11,15 +11,31 @@ jobs:
   source:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            mode: manual
+          - language: rust
+            mode: none
+          - language: actions
+            mode: none
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
-          languages: java-kotlin,actions
-          build-mode: none
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
           queries: security-extended
+      - name: Trace the Kotlin Android build
+        if: matrix.language == 'java-kotlin'
+        run: |
+          bash ci/sdk.sh
+          bash ci/kotlin.sh
+          bash ci/compile.sh
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           upload: never
@@ -27,7 +43,7 @@ jobs:
           output: results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: codeql
+          name: codeql-${{ matrix.language }}
           path: results/*.sarif
           if-no-files-found: error
       - name: Reject security findings
@@ -41,7 +57,7 @@ jobs:
           PY
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -51,13 +67,21 @@ jobs:
           shellcheck ci/*.sh
           python3 ci/scan.py
           python3 ci/dependencies.py
-          bash ci/test.sh
-      - name: Verify SDK archives and build without Gradle or Maven
+      - name: Run Rust and Kotlin JNI tests
         run: |
+          rustup component add rustfmt clippy
+          bash ci/kotlin.sh
+          bash ci/test.sh
+      - name: Verify SDK and NDK, build all four ABIs and inspect APKs
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           bash ci/sdk.sh
+          bash ci/ndk.sh
+          export ANDROID_NDK_HOME="$PWD/build/android-ndk-r28c"
           bash ci/build.sh
           python3 ci/scan.py build/unsigned.apk build/test.apk
           sha256sum build/unsigned.apk > build/SHA256SUMS
+          cargo clean --release
           bash ci/build.sh
           sha256sum --check build/SHA256SUMS
           python3 ci/scan.py build/test.apk
