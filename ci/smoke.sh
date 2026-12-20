@@ -31,7 +31,16 @@ adb shell dmesg > build/kernel.txt
 sed -n 's/.*OPUCHECK.*DST=\([^ ]*\).*/\1/p' build/kernel.txt | sort | uniq -c | sort -rn | sed -n '1,10p' >> build/network.txt
 cat build/network.txt
 adb shell pidof "$pkg"
-adb install build/offline.apk
+adb install --no-incremental build/offline.apk
+test_uid=$(adb shell pm list packages -U com.phoneuse.offertest | sed -n 's/^package:com\.phoneuse\.offertest uid:\([0-9]*\).*/\1/p')
+[[ $test_uid =~ ^[0-9]+$ ]]
+for tool in iptables ip6tables; do
+    adb shell "$tool -I OUTPUT 1 -m owner --uid-owner $test_uid -j DROP"
+done
 adb shell am instrument -w com.phoneuse.offertest/com.phoneuse.hardened.OfferTest | tee build/offer.txt
-grep -F "offlineOffer=passed" build/offer.txt
+if ! grep -F "offlineOffer=passed" build/offer.txt; then
+    adb logcat -d -b crash -t 150
+    adb logcat -d -t 1200 -s AndroidRuntime OfferTest libc DEBUG
+    exit 1
+fi
 exit "$failed"

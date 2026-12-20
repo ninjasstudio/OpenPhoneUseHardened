@@ -15,11 +15,14 @@ class OfferTest : Instrumentation() {
         val offered = CountDownLatch(1)
         var valid = false
         var session: LivePeer? = null
+        android.util.Log.i("OfferTest", "Starting Rust engine")
         val run = Core.start(json("route" to "LIVE", "mode" to 4, "draft" to ""))
         runOnMainSync {
+            android.util.Log.i("OfferTest", "Creating WebRTC peer")
             val peer = LivePeer(targetContext, run, null, {}, { offered.countDown() })
             session = peer
             peer.connect { sdp ->
+                android.util.Log.i("OfferTest", "Validating gathered offer")
                 try {
                     val request = Core.call("Offer", "run" to run, "sdp" to sdp)
                     valid = request.getString("body").contains("gpt-6.3-astra") &&
@@ -29,6 +32,7 @@ class OfferTest : Instrumentation() {
             }
         }
         val completed = offered.await(30, TimeUnit.SECONDS)
+        android.util.Log.i("OfferTest", "Closing peer")
         runOnMainSync { session?.close() }
         Core.call("Cancel", "run" to run)
         val ok = completed && valid
