@@ -66,7 +66,27 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sudo chown "$USER" /dev/kvm
           sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64"
-          echo no | avdmanager create avd -n check -k "system-images;android-35;default;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/check.avd"
+          cat > "$ANDROID_AVD_HOME/check.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/check.avd
+          target=android-35
+          EOF
+          cat > "$ANDROID_AVD_HOME/check.avd/config.ini" <<'EOF'
+          AvdId=check
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          hw.lcd.width=720
+          hw.lcd.height=1280
+          hw.lcd.density=320
+          image.sysdir.1=system-images/android-35/default/x86_64/
+          tag.id=default
+          disk.dataPartition.size=2G
+          EOF
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx check
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" @check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > build/boot.log 2>&1 &
