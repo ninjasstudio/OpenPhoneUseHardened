@@ -62,6 +62,7 @@ jobs:
           python3 ci/scan.py build/test.apk
       - name: Boot headless AOSP and audit app traffic
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sudo chown "$USER" /dev/kvm
           sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64"
           echo no | avdmanager create avd -n check -k "system-images;android-35;default;x86_64"
