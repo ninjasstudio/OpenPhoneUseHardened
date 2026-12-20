@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Tells the debug build from the released app beside it. -->
-    <string name="app_name" translatable="false">OpenPhoneUse Dev</string>
-</resources>

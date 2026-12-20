@@ -1,0 +1,83 @@
+name: Android privacy checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '18 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: java-kotlin,actions
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          upload: never
+          output: results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: codeql
+          path: results/*.sarif
+          if-no-files-found: error
+      - name: Reject security findings
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          files = glob.glob("results/*.sarif")
+          findings = [r["ruleId"] for f in files for run in json.load(open(f))["runs"] for r in run.get("results", [])]
+          print(findings)
+          raise SystemExit(int(not files or bool(findings)))
+          PY
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check source, CI dependencies and build scripts
+        run: |
+          shellcheck ci/*.sh
+          python3 ci/scan.py
+          python3 ci/dependencies.py
+          bash ci/test.sh
+      - name: Verify SDK archives and build without Gradle or Maven
+        run: |
+          bash ci/sdk.sh
+          bash ci/build.sh
+          python3 ci/scan.py build/unsigned.apk build/test.apk
+          sha256sum build/unsigned.apk > build/SHA256SUMS
+          bash ci/build.sh
+          sha256sum --check build/SHA256SUMS
+          python3 ci/scan.py build/test.apk
+      - name: Boot headless AOSP and audit app traffic
+        run: |
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64"
+          echo no | avdmanager create avd -n check -k "system-images;android-35;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" @check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > build/boot.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 600 bash ci/smoke.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: network-summary
+          path: |
+            build/network.txt
+            build/boot.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-review-build
+          path: |
+            build/unsigned.apk
+            build/SHA256SUMS

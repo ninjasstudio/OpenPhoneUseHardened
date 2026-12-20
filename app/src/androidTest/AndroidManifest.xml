@@ -1,7 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <instrumentation android:name="com.phoneuse.bench.OfflineNavigationBench"
-        android:targetPackage="com.phoneuse" />
-    <instrumentation android:name="com.phoneuse.bench.MemoryBench" android:targetPackage="com.phoneuse" />
-    <instrumentation android:name="com.phoneuse.bench.SemanticBench" android:targetPackage="com.phoneuse" />
-    <instrumentation android:name="com.phoneuse.bench.DailyBench" android:targetPackage="com.phoneuse" />
-</manifest>

@@ -1,13 +1,39 @@
-# Security Policy
+# Privacy review
 
-OpenPhoneUse can operate a phone on the user's behalf, so safety bugs matter.
+Baseline [763d2c36](https://github.com/joungminsung/OpenPhoneUse/tree/763d2c36ba4c10b686711c1bcc04fdbd6854a6e9). This is a focused source and dependency review. I found no affirmative evidence of deliberate tracking, malware or a compromised package in the inspected material. That cannot establish their absence. I did not install or execute the upstream application.
 
-Please report security issues **privately** through GitHub's "Report a vulnerability" (Security tab) rather than a
-public issue. The acting model declares the risk of each action and the app decides from that whether to ask, so a model
-that misjudges a payment as harmless is a known limit, but we want to hear about screens that make it happen. Especially
-relevant:
+## Why the fork is smaller
 
-- a way for screen, web or notification text (prompt injection) to cause an unconfirmed send, payment or deletion;
-- an action that runs without the model's risk declaration, or text from outside the user that lowers one;
-- a way for the model to type a password or read a one-time code;
-- secrets (tokens, API keys) leaving the Keystore-backed store or appearing in logs.
+| Upstream evidence under app/src/main | Privacy impact and change |
+|---|---|
+| AndroidManifest.xml and res/xml/accessibility_config.xml | All-event accessibility, screenshots, gestures, all-files access, microphone, location, photos, calendar and boot routines give broad capabilities. The fork requests INTERNET, ACCESS_NETWORK_STATE and RECEIVE_BOOT_COMPLETED for HTTPS and persistent network-constrained jobs. It provides an optional Android-bound accessibility service. It requests no event stream, screenshots or gestures. |
+| java/com/phoneuse/phone/Geocoder.kt and mcp/McpServer.kt | Nominatim searches and Notion integrations can involve non-model destinations. Those features and the connector stack were removed. |
+| skydive/SkydiveSignaling.kt, SkydiveCommands.kt and ScreenWebRtcFactory.kt under the same Java package | Real-time communication and remote input add network paths and phone control. The fork has no WebRTC and accepts only a bounded numeric choice among previously approved labels in autonomous mode. |
+| auth/LoopbackServer.kt and res/xml/network_security_config.xml | OAuth uses a local listener. Compatible servers had local HTTP exceptions. The fork has no listener, uses system trust anchors only, and disables cleartext and HTTP redirects. |
+| app/build.gradle.kts and gradle/wrapper/gradle-wrapper.properties at the repository root | Upstream builds use plugins, transitive libraries and a wrapper distribution without a configured SHA-256. The fork builds directly with checked SDK archives. The original workflows and release-key loading are removed. |
+
+These are capabilities and trust decisions. Feature-related network traffic alone does not establish tracking. A targeted source search found no obvious Firebase Analytics, AppsFlyer, package installation or DexClassLoader integration. No active exploitation was attempted.
+
+## Dependency evidence
+
+OSV returned empty results for the 21 Maven coordinates with explicit versions in the upstream catalog. The exact public queries and response are in audit/upstream-osv.json. BOM-managed versions, Gradle plugins, transitives, native components and the upstream APK were not independently verified. A clean advisory lookup does not authenticate packages or detect newly compromised versions.
+
+The new app has zero external runtime libraries. CI checks GitHub Action commit IDs against OSV and verifies the SHA-256 of both SDK archives. The initial archives also matched Google's published repository checksums. The hosted runner, JDK, Android SDK, emulator packages and nested action dependencies remain trusted build inputs. Commit lookups have incomplete advisory coverage. Review upgrades and SHA changes independently.
+
+## Boundaries
+
+* The gate is an application-level control. Only Provider.java opens a connection. The review dialog identifies the fixed HTTPS endpoint, model and draft. Autonomous runs also authorize sending matching controls and previous taps. Scheduled runs authorize sending earlier step results to the same provider. The API key goes in the Authorization header. OS DNS resolution and TLS metadata still exist. The log records decisions and HTTP status, never bodies or headers. It is not a packet monitor.
+* The accessibility permission can read private data and control apps. Labels, model advice and target apps can mislead users. Filtering and window checks cannot prove a tap is safe. Prefer leaving the service disabled. No key or live provider call is needed to test CI.
+* The emulator job installs a disposable signed build, matches its UID with IPv4 and IPv6 OUTPUT rules, drops packets, prints counters and ranks destinations when kernel logging is available. It fails on observed app packets during startup. This does not capture system-mediated DNS, traffic generated by other apps, later user flows or device-specific behavior.
+* The source and DEX rules are regression checks. Obfuscation, malicious build changes or a compromised toolchain can evade them. CodeQL results require human triage. No check proves the app exploit-free.
+
+## Local review checks
+
+Tests cover default denial, wrong-provider denial, bounded approvals, cancellation, provider locks, history limits, app scope, duplicate labels, time limits and prompt-chain parsing. Source and DEX checks passed on both local builds. A test APK with an extra native library entry was rejected. ShellCheck and actionlint passed. The build normalizes ZIP timestamps and CI compares unsigned hashes across two builds on the same runner. This tests repeatability under the same toolchain. It cannot establish that the toolchain itself is trustworthy.
+
+
+## Automation boundaries
+
+The optional service can control other apps. Autonomous steps check the package, screen lock, unique allowlisted label, current window and current control list. These checks cannot authenticate the meaning of a control, prevent every race or stop target apps from communicating externally. A dishonest app can supply misleading labels. A compromised provider can choose any approved option. An empty or repeated screen stops the run. Scheduled jobs can incur recurring charges. They process approved prompts and prior responses only. Their encrypted records use the platform keystore and the device must be trusted while unlocked. Blocking a provider cancels its job and invalidates active approvals.
+
+Device runs remain unverified. The software-emulated Android system repeatedly restarted before installation. The cold-start CI check tests no-approval startup. It does not validate actual provider requests, accessibility actions or job execution. Verify on a disposable device with a low-cost provider account before relying on these controls.

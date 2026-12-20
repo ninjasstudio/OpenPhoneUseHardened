@@ -1,233 +1,29 @@
-<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- No texts, calls, call log or contacts permissions: next to accessibility they make Galaxy phones block the
-         install as a suspected phishing app ("악성 앱으로 의심"). The agent uses the Phone, Messages and Contacts apps
-         through the screen instead, and phone.Declared leaves out the tools that would need them. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- In-app voice input (SpeechRecognizer without the system dialog). -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Asked for only when get_location is first used. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- remind_at: exact alarms. USE_EXACT_ALARM is granted at install on 13+ (personal build, not on Play);
-         SCHEDULE_EXACT_ALARM covers 12 and 12L. -->
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <uses-permission
-        android:name="android.permission.SCHEDULE_EXACT_ALARM"
-        android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.READ_CALENDAR" />
-    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
-    <!-- set_volume's silent mode switches Do Not Disturb; works once the user allows the app under "Do Not Disturb access". -->
-    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <!-- set_alarm (AlarmClock.ACTION_SET_ALARM). -->
-    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- Asked for only when the photo tools are first used. -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
-    <uses-permission android:name="android.permission.SET_WALLPAPER" />
-    <!-- Routines: alarms and geofences are set again after a reboot. -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Place routines (geofences); asked for separately after location, only when a place routine is made. -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <!-- Device routines: "when my car's Bluetooth connects", "when I join home Wi-Fi". -->
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission
-        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
-
-    <!-- A Skydive session keeps the microphone while another app is in front. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-
-    <queries>
-        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <!-- Speech recognizers for in-app voice input (VoiceRecognizer names Google's explicitly). -->
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-        <!-- Map apps that take a route from a card (MapsIntents). -->
-        <package android:name="com.nhn.android.nmap" />
-        <package android:name="net.daum.android.map" />
-        <package android:name="com.google.android.apps.maps" />
-    </queries>
-
-    <application
-        android:supportsRtl="true"
-        android:name=".PhoneUseApp"
-        android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:allowBackup="false"
-        android:networkSecurityConfig="@xml/network_security_config">
-
-        <activity
-            android:name=".ui.MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale"
-            android:exported="true"
-            android:theme="@style/Theme.PhoneUse"
+    package="com.phoneuse.hardened" android:versionCode="1" android:versionName="1.0-preview">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <application android:label="OpenPhoneUse Hardened" android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:fullBackupContent="false" android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:excludeFromRecents="true" android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".live.LiveService"
-            android:exported="false"
-            android:foregroundServiceType="microphone|shortService" />
-
-        <service
-            android:name=".auth.SignInService"
-            android:exported="false"
-            android:foregroundServiceType="shortService" />
-
-        <service
-            android:name=".service.PhoneUseAccessibilityService"
-            android:exported="false"
-            android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        <service android:name=".Routine" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service android:name=".Screen" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
             </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_config" />
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config"/>
         </service>
-        <service
-            android:name=".assist.PhoneUseVoiceService"
-            android:exported="true"
-            android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-            android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.voice_interaction"
-                android:resource="@xml/voice_interaction_service" />
-        </service>
-
-        <service
-            android:name=".assist.PhoneUseSessionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION" />
-
-        <service
-            android:name=".assist.StubRecognitionService"
-            android:exported="true"
-            android:label="@string/app_name">
-            <intent-filter>
-                <action android:name="android.speech.RecognitionService" />
-            </intent-filter>
-        </service>
-
-        <activity
-            android:name=".assist.AssistVoiceActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <service
-            android:name=".skydive.SkydiveService"
-            android:exported="false"
-            android:foregroundServiceType="microphone|shortService" />
-        <!-- Floats the Skydive bubble from outside the app (the tile); it draws nothing and finishes at once. -->
-        <activity
-            android:name=".skydive.SkydiveLaunchActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <service
-            android:name=".skydive.SkydiveTile"
-            android:exported="true"
-            android:icon="@drawable/ic_stat_phoneuse"
-            android:label="Skydive"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
-        <receiver
-            android:name=".routine.ReminderReceiver"
-            android:exported="false" />
-        <!-- Notification history for the agent's tools and notification routines; runs only once the user grants notification access. -->
-        <service
-            android:name=".phone.PhoneUseNotificationListener"
-            android:exported="true"
-            android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-        <!-- Routines: the scheduler's one alarm, geofence crossings, and re-arming after boot or a clock change. -->
-        <receiver
-            android:name=".routine.RoutineAlarmReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".routine.GeofenceReceiver"
-            android:exported="false" />
-        <!-- Only the system sends these; a non-exported receiver still gets them, other apps cannot. -->
-        <receiver
-            android:name=".routine.RoutineBootReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-        </receiver>
-        <!-- Notification buttons: Stop, Approve / Deny, Follow up, Copy (notify/Notifier). -->
-        <receiver
-            android:name=".notify.NotifyActionReceiver"
-            android:exported="false" />
-        <!-- "잠금 해제 후 실행": runs the routine once the user unlocked and tapped the notification. -->
-        <activity
-            android:name=".routine.RoutineRunActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- Camera attachments: the camera app writes the shot through this provider. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.attachments"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/attachment_paths" />
-        </provider>
     </application>
-
 </manifest>
