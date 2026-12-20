@@ -38,7 +38,7 @@ phase 'Idle after cold start'
 adb logcat -c
 python3 ci/device/mock.py &
 server=$!
-trap 'kill "$server" || true; adb logcat -d -s AuditPhase:I AndroidRuntime:E; cat build/instrument.txt || true' EXIT
+trap 'wc -l build/events; kill "$server" || true; adb logcat -d -s AuditPhase:I AndroidRuntime:E; cat build/instrument.txt || true' EXIT
 adb reverse tcp:18443 tcp:18443
 component=org.example.audit/com.phoneuse.hardened.Audit
 adb shell am instrument -w "$component" > build/instrument.txt &
@@ -58,6 +58,10 @@ wait_phase TAPS_OK
 phase 'Two approved taps'
 wait_phase SCHEDULED
 adb shell cmd jobscheduler run -f "$pkg" 100
+sleep 5
+adb shell cmd jobscheduler get-job-state "$pkg" 100
+adb shell dumpsys jobscheduler > build/job-state.txt
+grep -F -A 25 "$pkg/.Routine" build/job-state.txt | head -50 || true
 wait "$instrument"
 grep -q 'audit=PASS' build/instrument.txt
 sleep 3

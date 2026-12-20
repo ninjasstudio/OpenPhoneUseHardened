@@ -130,7 +130,11 @@ public class Audit extends Instrumentation {
                 mark("SCHEDULED");
                 for (int i = 0; i < 120 && !"RESULT_78".equals(Routine.latest(getTargetContext(), route)); i++)
                     SystemClock.sleep(500);
-                check("RESULT_78".equals(Routine.latest(getTargetContext(), route)), "No job result");
+                if (!"RESULT_78".equals(Routine.latest(getTargetContext(), route))) {
+                    mark("Status " + Routine.status(getTargetContext(), route));
+                    mark("Decisions " + Gate.shared.history().replace('\n', ','));
+                    throw new AssertionError("No job result");
+                }
                 check(!Gate.shared.history().matches("(?s).*(PRIVATE_|FAKE_TOKEN|DRAFT_|RESULT_).*"), "Gate log leak");
             }
             result.putString("audit", "PASS");

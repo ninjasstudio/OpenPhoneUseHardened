@@ -32,6 +32,7 @@ class Mock(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            print("Mock step", 8 - len(steps), flush=True)
             goal, answer = steps.pop(0)
             if self.path != '/v1/chat/completions' or self.headers.get('Authorization') != 'Bearer FAKE_TOKEN_45':
                 raise ValueError()
@@ -46,6 +47,7 @@ class Mock(BaseHTTPRequestHandler):
             with events.open("a") as f:
                 print("POST 127.0.0.1:18443 verified", file=f)
         except Exception:
+            print('Unexpected request', flush=True)
             self.send_error(400)
             Path("build/mock-failure").touch()
             return

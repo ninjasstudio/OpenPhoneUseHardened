@@ -196,14 +196,28 @@ jobs:
           ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
         run: bash ci/sign.sh
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        id: provenance
         with:
           subject-path: build/signed/OpenPhoneUseHardened.apk
           create-storage-record: false
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        id: sbom
         with:
           subject-path: build/signed/OpenPhoneUseHardened.apk
           sbom-path: build/signed/bom.cdx.json
           create-storage-record: false
+      - name: Verify both signed attestations against this commit
+        env:
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          INVENTORY: ${{ steps.sbom.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build/signed
+          cp "$PROVENANCE" provenance.json
+          cp "$INVENTORY" inventory-attestation.json
+          args=(--repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/privacy.yml")
+          gh attestation verify OpenPhoneUseHardened.apk "${args[@]}" --bundle provenance.json
+          gh attestation verify OpenPhoneUseHardened.apk "${args[@]}" --bundle inventory-attestation.json --predicate-type https://cyclonedx.org/bom
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: signed-android
