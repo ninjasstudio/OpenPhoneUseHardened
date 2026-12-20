@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.audit">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35"/>
+    <application android:allowBackup="false">
+        <activity android:name="org.example.audit.Fixture" android:exported="true" />
+    </application>
+    <instrumentation android:name="com.phoneuse.hardened.Audit"
+        android:targetPackage="com.phoneuse.hardened" />
+</manifest>
