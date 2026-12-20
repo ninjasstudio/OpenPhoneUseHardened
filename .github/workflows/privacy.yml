@@ -99,6 +99,8 @@ jobs:
           done
           [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
           timeout 600 bash ci/smoke.sh
+          bash ci/device/build.sh
+          timeout 600 bash ci/device/run.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

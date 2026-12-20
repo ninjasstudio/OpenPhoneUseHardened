@@ -6,6 +6,8 @@ jar=$sdk/android-35/android.jar
 src=app/src/main
 mkdir -p build
 classes=$(mktemp -d build/classes.XXXXXX)
+printf "%s\n" "$classes" > build/classes-path
+printf "%s\n" "build/test-$$.p12" > build/smoke-key
 "$tools/aapt2" compile --dir "$src/res" -o build/resources.zip
 "$tools/aapt2" link -I "$jar" --manifest "$src/AndroidManifest.xml" -o build/base.apk build/resources.zip
 javac --release 11 -classpath "$jar" -d "$classes" "$src"/java/com/phoneuse/hardened/*.java
