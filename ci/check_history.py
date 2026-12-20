@@ -15,9 +15,10 @@ def find(text):
         adb("uiautomator", "dump", "/data/local/tmp/phoneuse-ui.xml")
         root = ET.fromstring(adb("cat", "/data/local/tmp/phoneuse-ui.xml"))
         for node in root.iter("node"):
-            if node.get("package") == "com.phoneuse.hardened" and node.get("text") == text:
+            if node.get("package") == "com.phoneuse.hardened" and node.get("text", "").casefold() == text.casefold():
                 return node
-    raise SystemExit(f"Missing UI element {text!r}")
+    ids = [node.get("resource-id") for node in root.iter("node") if node.get("resource-id")]
+    raise SystemExit(f"Missing UI element {text!r}. Visible resource IDs {ids}")
 
 
 def tap(text):

@@ -51,8 +51,9 @@ jobs:
           python3 - <<'PY'
           import glob, json
           files = glob.glob("results/*.sarif")
-          findings = [r["ruleId"] for f in files for run in json.load(open(f))["runs"] for r in run.get("results", [])]
-          print(findings)
+          findings = [r for f in files for run in json.load(open(f))["runs"] for r in run.get("results", [])]
+          for result in findings:
+              print(result["ruleId"], result.get("locations", []))
           raise SystemExit(int(not files or bool(findings)))
           PY
   android:

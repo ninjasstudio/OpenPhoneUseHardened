@@ -259,7 +259,7 @@ class MainActivity : Activity() {
     private fun description(id: Long): String {
         val item = Core.call("Detail", "id" to id).optJSONObject("item") ?: return "Call no longer in history"
         return listOf(item.getString("status"), item.getString("action"), "Prompt", item.getString("prompt"),
-            "Response · untrusted", item.getString("answer")).filter { it.isNotEmpty() }.joinToString("\n\n")
+            "Provider response · verify before acting", item.getString("answer")).filter { it.isNotEmpty() }.joinToString("\n\n")
     }
 
     private fun detail(id: Long) {
@@ -331,7 +331,7 @@ class MainActivity : Activity() {
         stop.visibility = View.VISIBLE
         reply.text = "Sending…"
         Thread {
-            val answer = try { "Response · untrusted\n" + provider.send(token).getString("answer") }
+            val answer = try { "Provider response · verify before acting\n" + provider.send(token).getString("answer") }
                 catch (_: Exception) { "Request failed. See History for details." }
             runOnUiThread {
                 if (current !== provider) return@runOnUiThread
