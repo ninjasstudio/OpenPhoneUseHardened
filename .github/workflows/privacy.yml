@@ -48,17 +48,19 @@ jobs:
           persist-credentials: false
       - name: Check source, CI dependencies and build scripts
         run: |
-          shellcheck ci/*.sh
+          shellcheck ci/*.sh ci/device/*.sh
           python3 ci/scan.py
-          python3 ci/dependencies.py
           bash ci/test.sh
       - name: Verify SDK archives and build without Gradle or Maven
         run: |
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
           bash ci/sdk.sh
           bash ci/build.sh
           python3 ci/scan.py build/unsigned.apk build/test.apk
+          python3 ci/inventory.py
+          python3 ci/dependencies.py
           sha256sum build/unsigned.apk > build/SHA256SUMS
-          bash ci/build.sh
+          bash ci/offline.sh
           sha256sum --check build/SHA256SUMS
           python3 ci/scan.py build/test.apk
       - name: Boot headless AOSP and audit app traffic
@@ -99,6 +101,7 @@ jobs:
           done
           [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
           timeout 600 bash ci/smoke.sh
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
           bash ci/device/build.sh
           timeout 600 bash ci/device/run.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -114,3 +117,95 @@ jobs:
           path: |
             build/unsigned.apk
             build/SHA256SUMS
+            build/bom.cdx.json
+            build/osv.json
+  mobsf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Scan in an isolated container and reject unreviewed findings
+        run: |
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          bash ci/sdk.sh
+          bash ci/build.sh
+          python3 ci/compare.py build/unsigned.apk build/test.apk
+          sha256sum build/unsigned.apk > build/mobsf-input.sha256
+          bash ci/mobsf.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mobsf-report
+          path: |
+            build/mobsf.json
+            build/mobsf-input.sha256
+          if-no-files-found: error
+  tag:
+    needs: [source, android, mobsf]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ninjasstudio/OpenPhoneUseHardened'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Tag only the verified commit without moving existing tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="audit-$GITHUB_SHA"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+  sign:
+    needs: [tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: refs/tags/audit-${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: unsigned-review-build
+          path: reviewed
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: mobsf-report
+          path: scanned
+      - name: Rebuild exact tag and compare all three build outputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          bash ci/sdk.sh
+          bash ci/build.sh
+          cmp reviewed/unsigned.apk build/unsigned.apk
+          sha256sum -c scanned/mobsf-input.sha256
+          python3 ci/inventory.py
+          cmp reviewed/bom.cdx.json build/bom.cdx.json
+      - name: Sign verified APK and compare every entry
+        env:
+          ANDROID_SIGNING_P12: ${{ secrets.ANDROID_SIGNING_P12 }}
+          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: bash ci/sign.sh
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: build/signed/OpenPhoneUseHardened.apk
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: build/signed/OpenPhoneUseHardened.apk
+          sbom-path: build/signed/bom.cdx.json
+          create-storage-record: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-android
+          path: build/signed/
+          if-no-files-found: error

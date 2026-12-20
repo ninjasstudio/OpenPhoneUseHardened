@@ -19,5 +19,5 @@ touch -t 198001010000 build/classes.dex
 (cd build && zip -Xq base.apk classes.dex)
 "$tools/zipalign" -f 4 build/base.apk build/unsigned.apk
 keytool -genkeypair -alias smoke -keyalg RSA -keysize 3072 -validity 2 -dname CN=Smoke -storepass temporary -keystore "build/test-$$.p12"
-"$tools/apksigner" sign --ks "build/test-$$.p12" --ks-pass pass:temporary --out build/test.apk build/unsigned.apk
+"$tools/apksigner" sign --ks "build/test-$$.p12" --ks-pass pass:temporary --v1-signing-enabled false --v4-signing-enabled false --out build/test.apk build/unsigned.apk
 "$tools/apksigner" verify --verbose build/test.apk

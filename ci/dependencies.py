@@ -23,3 +23,15 @@ with urllib.request.urlopen(req, timeout=45) as response:
 print(queries, results)
 if len(results) != len(queries) or any(r.get("vulns") or r.get("next_page_token") for r in results):
     raise SystemExit("Review action dependencies")
+
+# Validate the actual CycloneDX document and keep unsupported components visible.
+if Path("build/bom.cdx.json").exists():
+    bom = json.loads(Path("build/bom.cdx.json").read_text())
+    commits = {q["commit"] for q in queries}
+    inventory = {entry["version"] for entry in bom["components"] if entry.get("purl", "").startswith("pkg:github/")}
+    if commits != inventory or bom["dependencies"] != [{"ref": "apk", "dependsOn": []}]:
+        raise SystemExit("SBOM and build inputs disagree")
+    coverage = {"commit_queries": queries, "results": results,
+                "unsupported": [c["name"] for c in bom["components"] if c["version"] not in commits]}
+    print(coverage)
+    Path("build/osv.json").write_text(json.dumps(coverage, indent=2))

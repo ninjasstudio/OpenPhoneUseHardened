@@ -44,9 +44,11 @@ component=org.example.audit/com.phoneuse.hardened.Audit
 adb shell am instrument -w "$component" > build/instrument.txt &
 instrument=$!
 wait_phase READY
-adb shell settings put secure enabled_accessibility_services "$pkg/.Screen"
+adb shell settings put secure enabled_accessibility_services "$pkg/$pkg.Screen"
 adb shell settings put secure accessibility_enabled 1
 adb shell am start -W -n org.example.audit/.Fixture
+sleep 1
+adb shell dumpsys accessibility | grep -iE 'phoneuse|bound services|enabled services' | cut -c1-300 || true
 wait_phase ACCESSIBLE
 phase 'Accessibility enabled'
 adb shell iptables -I OPUCHECK 1 -p tcp -d 127.0.0.1 --dport 18443 -j ACCEPT

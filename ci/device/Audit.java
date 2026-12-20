@@ -19,6 +19,7 @@ public class Audit extends Instrumentation {
     private final Gate.Route route = Gate.Route.OPENAI;
     private static final String TOKEN = "FAKE_TOKEN_45";
     private boolean afterBoot;
+    private String state = "Waiting for accessibility connection";
 
     @Override public void onCreate(Bundle args) {
         afterBoot = "yes".equals(args.getString("reboot"));
@@ -57,9 +58,12 @@ public class Audit extends Instrumentation {
         runOnMainSync(() -> {
             if (Screen.connected == null) return;
             AccessibilityNodeInfo root = Screen.connected.getRootInActiveWindow();
+            state = root == null ? "No active window" : "Unexpected fixture owner";
             if (root == null || !"org.example.audit".contentEquals(String.valueOf(root.getPackageName()))) return;
             Screen.Snapshot s = new Screen.Snapshot(root);
             s.collect(root, new ArrayList<>(), 0);
+            state = "Fixture controls=" + s.labels.size() + " expected=" + s.labels.contains(text)
+                    + " trap=" + s.labels.stream().anyMatch(x -> x.contains("PRIVATE_ACCOUNT_91"));
             found.set(s.labels.contains(text) && s.labels.stream().anyMatch(x -> x.contains("PRIVATE_ACCOUNT_91"))
                 && s.labels.stream().noneMatch(x -> x.contains("PRIVATE_PASSWORD_72") || x.contains("PRIVATE_MESSAGE_63")));
         });
@@ -71,7 +75,7 @@ public class Audit extends Instrumentation {
             if (visible(text)) return;
             SystemClock.sleep(500);
         }
-        throw new AssertionError("Expected fixture state " + text);
+        throw new AssertionError("Expected fixture state " + text + " " + state);
     }
 
     private void agent(String goal) {
@@ -81,7 +85,13 @@ public class Audit extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        android.content.pm.PackageManager pm = getTargetContext().getPackageManager();
         try {
+            for (String name : new String[]{"BIND_JOB_SERVICE", "BIND_ACCESSIBILITY_SERVICE"}) {
+                android.content.pm.PermissionInfo permission = pm.getPermissionInfo("android.permission." + name, 0);
+                check(permission.getProtection() == android.content.pm.PermissionInfo.PROTECTION_SIGNATURE,
+                        "Weak Android service permission");
+            }
             if (afterBoot) {
                 check("RESULT_78".equals(Routine.latest(getTargetContext(), route)), "Encrypted result lost");
                 runOnMainSync(() -> Routine.cancel(getTargetContext(), route));
