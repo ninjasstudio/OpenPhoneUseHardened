@@ -12,7 +12,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Provider {
-    private final Gate gate = Gate.shared;
     private final Gate.Approval approval;
     private HttpsURLConnection active;
     private boolean cancelled;
@@ -28,9 +27,8 @@ final class Provider {
     String send(Gate.Route route, String key, String prompt) throws Exception {
         HttpsURLConnection http;
         synchronized (this) {
-            if (cancelled || !gate.consume(approval, route)) throw new IOException();
+            if (cancelled) throw new IOException();
             http = (HttpsURLConnection) new URL(route.url).openConnection(Proxy.NO_PROXY);
-            active = http;
         }
         try {
             http.setInstanceFollowRedirects(false);
@@ -46,9 +44,16 @@ final class Provider {
             byte[] body = new JSONObject().put("model", route.model).put("messages", messages)
                     .toString().getBytes(StandardCharsets.UTF_8);
             http.setFixedLengthStreamingMode(body.length);
+            // Opening a URLConnection above only configures it. Publish the cancellable
+            // request and spend its approval immediately before the first network I/O.
+            synchronized (this) {
+                if (cancelled) throw new IOException();
+                approval.authorize(route);
+                active = http;
+            }
             try (OutputStream out = http.getOutputStream()) { out.write(body); }
             int code = http.getResponseCode();
-            gate.record(route, "HTTP " + code);
+            Gate.shared.record(route, "HTTP " + code);
             if (code != 200) throw new IOException();
             try (InputStream in = http.getInputStream()) {
                 ByteArrayOutputStream buf = new ByteArrayOutputStream();
@@ -62,6 +67,7 @@ final class Provider {
                         .getJSONObject(0).getJSONObject("message").getString("content");
             }
         } finally {
+            synchronized (this) { if (active == http) active = null; }
             http.disconnect();
         }
     }

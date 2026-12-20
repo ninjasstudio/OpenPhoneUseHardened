@@ -28,6 +28,11 @@ final class Gate {
             generation = revisions[route.ordinal()];
         }
 
+        // Authorize and spend one call under the same lock used by block and revoke.
+        void authorize(Route destination) throws java.io.IOException {
+            if (!consume(this, destination)) throw new java.io.IOException();
+        }
+
         void revoke() {
             synchronized (Gate.this) { remaining = 0; }
         }

@@ -23,6 +23,7 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           upload: never
+          upload-database: false
           output: results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -66,8 +67,17 @@ jobs:
           sudo chown "$USER" /dev/kvm
           sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64"
           echo no | avdmanager create avd -n check -k "system-images;android-35;default;x86_64"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" @check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > build/boot.log 2>&1 &
-          trap 'adb emu kill || true' EXIT
+          emulator_pid=$!
+          trap 'tail -80 build/boot.log; adb emu kill || true' EXIT
+          for _ in {1..120}; do
+            kill -0 "$emulator_pid" || exit 1
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
           timeout 600 bash ci/smoke.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

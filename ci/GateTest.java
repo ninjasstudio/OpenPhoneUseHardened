@@ -10,9 +10,15 @@ public class GateTest {
         catch (IllegalArgumentException expected) { }
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Gate gate = new Gate();
         assert !gate.consume(null, OPENAI);
+        Gate.Approval request = gate.approve(OPENAI, 1);
+        request.authorize(OPENAI);
+        try {
+            request.authorize(OPENAI);
+            throw new AssertionError("Reused request");
+        } catch (java.io.IOException expected) { }
         Gate.Approval single = gate.approve(OPENAI, 1);
         assert gate.consume(single, OPENAI);
         assert !gate.consume(single, OPENAI);
