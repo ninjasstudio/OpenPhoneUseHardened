@@ -87,8 +87,10 @@ public final class Routine extends JobService {
         extra.putString("id", id);
         String encrypted = seal(route + "." + id,
                 new JSONObject().put("key", key).put("draft", draft).toString());
+        // Default flex spans the entire interval, allowing an unexpected run at creation.
+        // Limit eligibility to the last 15 minutes of each period.
         JobInfo info = new JobInfo.Builder(100 + route.ordinal(), new ComponentName(c, Routine.class))
-                .setExtras(extra).setPeriodic(hours * 3600000L)
+                .setExtras(extra).setPeriodic(hours * 3600000L, 15 * 60000L)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build();
         cancel(c, route);
         prefs(c).edit().putString(route.name(), id).putString(route + ".task", encrypted)

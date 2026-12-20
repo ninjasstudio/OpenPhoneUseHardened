@@ -57,11 +57,13 @@ phase 'Prompt injection and Stop'
 wait_phase TAPS_OK
 phase 'Two approved taps'
 wait_phase SCHEDULED
+sleep 3
+[[ $(wc -l < build/events) == 5 ]]
 adb shell cmd jobscheduler run -f "$pkg" 100
 sleep 5
 adb shell cmd jobscheduler get-job-state "$pkg" 100
 adb shell dumpsys jobscheduler > build/job-state.txt
-grep -F -A 25 "$pkg/.Routine" build/job-state.txt | head -50 || true
+grep -E "PERIODIC:|PERSISTED|Required constraints:" build/job-state.txt | head -6 || true
 wait "$instrument"
 grep -q 'audit=PASS' build/instrument.txt
 sleep 3
